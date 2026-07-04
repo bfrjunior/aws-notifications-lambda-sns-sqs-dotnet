@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AspireAwsNotifications.AppHost/AspireAwsNotifications.AppHost.csproj" />
+    <Project Path="src/Notifications.Core/Notifications.Core.csproj" />
+    <Project Path="src/Notifications.Dispatcher/Notifications.Dispatcher.csproj" />
+    <Project Path="src/Notifications.Producer/Notifications.Producer.csproj" />
+  </Folder>
+</Solution>
