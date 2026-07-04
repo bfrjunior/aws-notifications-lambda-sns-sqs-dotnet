@@ -1,21 +1,58 @@
+using Amazon.DynamoDBv2;
+using Amazon.DynamoDBv2.Model;
 using Amazon.Lambda.Core;
+using Amazon.SimpleNotificationService;
+using Amazon.SimpleNotificationService.Model;
+using Notifications.Core;
+using System.Text.Json;
 
-// Assembly attribute to enable the Lambda function's JSON input to be converted into a .NET class.
 [assembly: LambdaSerializer(typeof(Amazon.Lambda.Serialization.SystemTextJson.DefaultLambdaJsonSerializer))]
 
 namespace Notifications.Producer;
 
-public class Function
+public sealed class Function
 {
-    
-    /// <summary>
-    /// A simple function that takes a string and does a ToUpper
-    /// </summary>
-    /// <param name="input">The event for the Lambda function handler to process.</param>
-    /// <param name="context">The ILambdaContext that provides methods for logging and describing the Lambda environment.</param>
-    /// <returns></returns>
-    public string FunctionHandler(string input, ILambdaContext context)
+    private static readonly IAmazonDynamoDB DynamoDb = new AmazonDynamoDBClient();
+    private static readonly IAmazonSimpleNotificationService Sns = new AmazonSimpleNotificationServiceClient();
+
+    private static readonly string TableName =
+        Environment.GetEnvironmentVariable("TABLE_NAME") ?? "Notifications_dev";
+
+    private static readonly string TopicArn =
+        Environment.GetEnvironmentVariable("TOPIC_ARN") ?? string.Empty;
+
+    public async Task<string> FunctionHandler(NotificationRequest request, ILambdaContext context)
     {
-        return input.ToUpper();
+        var notificationId = Guid.NewGuid().ToString("N");
+        var now = DateTimeOffset.UtcNow;
+
+        context.Logger.LogInformation($"Creating notification {notificationId} for user {request.UserId}");
+
+        var item = new Dictionary<string, AttributeValue>
+        {
+            ["NotificationId"] = new AttributeValue(notificationId),
+            ["UserId"] = new AttributeValue(request.UserId),
+            ["Channel"] = new AttributeValue(request.Channel),
+            ["Message"] = new AttributeValue(request.Message),
+            ["Status"] = new AttributeValue("Pending"),
+            ["CreatedAt"] = new AttributeValue(now.ToString("O"))
+        };
+
+        await DynamoDb.PutItemAsync(new PutItemRequest
+        {
+            TableName = TableName,
+            Item = item
+        });
+
+        var payload = JsonSerializer.Serialize(new { NotificationId = notificationId, request.UserId, request.Channel, request.Message });
+
+        await Sns.PublishAsync(new PublishRequest
+        {
+            TopicArn = TopicArn,
+            Message = payload
+        });
+
+        context.Logger.LogInformation($"Notification {notificationId} created and published to SNS");
+        return notificationId;
     }
 }
